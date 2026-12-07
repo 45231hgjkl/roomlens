@@ -9,7 +9,8 @@ const PAGE = process.env.PAGE_URL || "http://127.0.0.1:8788/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const target = await (await fetch(`${CDP}/json/new?${encodeURIComponent(PAGE)}`, { method: "PUT" })).json();
+  // 先开空白页：如果直接在 /json/new 里带 URL，页面会在我们关掉缓存之前就开始加载
+  const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   let seq = 0;
   const pending = new Map();
@@ -29,7 +30,10 @@ async function main() {
 
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Network.enable");
+  await send("Network.setCacheDisabled", { cacheDisabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: PAGE });
 
   for (let i = 0; i < 60; i++) {
     if ((await ev(`document.querySelectorAll('.room').length`)) > 0) break;
