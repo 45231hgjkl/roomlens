@@ -46,20 +46,43 @@ async function main() {
   const stats = await ev(`[...document.querySelectorAll('#hero-stats b')].map(e=>e.textContent)`);
   console.log(`       hero stats = ${JSON.stringify(stats)}`);
   check("教室数", stats[0], "212");
-  check("排课记录数", stats[1], "4,227");
-  check("演示周次", stats[3], "3");
+  check("排课记录数（全量）", stats[1], "26,053");
+  check("周次数（全量）", stats[3], "16");
+
+  // 默认应落在今天所在的周（第 14 周）
+  check("默认周次=今天所在周", await ev(`document.getElementById('week').value`), "14");
+
+  const occLoaded = await ev(`
+    performance.getEntriesByType('resource').filter(r => r.name.includes('/occ/')).map(r => r.name.split('/').pop())
+  `, true);
+  console.log(`       已加载周文件 = ${JSON.stringify(occLoaded)}`);
+  check("只懒加载当前周", occLoaded.length, 1);
 
   const cards = await ev(`document.querySelectorAll('.room').length`);
-  console.log(`       第13周周一 1-2节 空闲 ${cards} 间`);
+  console.log(`       第14周周一 1-2节 空闲 ${cards} 间`);
   check("有空闲教室", cards > 40, true);
 
-  // 换周次
+  // 换周次（触发第二周的懒加载）
   await ev(`(()=>{const s=document.getElementById('week');s.value='15';s.dispatchEvent(new Event('change'));})()`);
-  await sleep(600);
+  await sleep(1200);
   check("切到第15周", await ev(`document.getElementById('week').value`), "15");
   const cards15 = await ev(`document.querySelectorAll('.room').length`);
   console.log(`       第15周周一 1-2节 空闲 ${cards15} 间`);
   check("第15周也有数据", cards15 > 0, true);
+  const occLoaded2 = await ev(`
+    performance.getEntriesByType('resource').filter(r => r.name.includes('/occ/')).map(r => r.name.split('/').pop())
+  `, true);
+  console.log(`       已加载周文件 = ${JSON.stringify(occLoaded2)}`);
+  check("第二周按需加载", occLoaded2.length, 2);
+
+  // 回到默认周再校验一次缓存不重复请求
+  const before = occLoaded2.length;
+  await ev(`(()=>{const s=document.getElementById('week');s.value='14';s.dispatchEvent(new Event('change'));})()`);
+  await sleep(700);
+  const after = (await ev(`
+    performance.getEntriesByType('resource').filter(r => r.name.includes('/occ/')).length
+  `));
+  check("已加载的周不重复请求", after, before);
 
   // 今天
   await ev(`document.getElementById('today-btn').click()`);
@@ -71,11 +94,17 @@ async function main() {
 
   // 网格视图
   await ev(`document.querySelector('.tab[data-view="grid"]').click()`);
-  await sleep(600);
+  await sleep(900);
   check("网格表格存在", await ev(`!!document.querySelector('table.grid')`), true);
   const busyCells = await ev(`document.querySelectorAll('td.busy').length`);
   console.log(`       网格占用格 ${busyCells} 个`);
   check("网格有占用格", busyCells > 0, true);
+
+  const cellTitles = await ev(
+    `[...document.querySelectorAll('td.busy')].map(e => e.title).filter(Boolean).slice(0, 4)`, true);
+  console.log(`       占用格 title = ${JSON.stringify(cellTitles)}`);
+  check("课程名保留", cellTitles.every((t) => t.length > 0), true);
+  check("教师已脱敏", cellTitles.every((t) => t.includes("**")), true);
 
   // 抽屉
   await ev(`document.querySelector('td.room-col')?.click()`);

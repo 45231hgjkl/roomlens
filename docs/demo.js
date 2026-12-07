@@ -1,4 +1,4 @@
-/* RoomLens GitHub Pages 演示 —— 纯前端，数据来自 demo.json，没有后端。 */
+/* RoomLens GitHub Pages 演示 —— 纯前端，元数据来自 demo.json，占用按周懒加载。 */
 (() => {
   const $ = (id) => document.getElementById(id);
   const WEEKDAYS = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -16,8 +16,8 @@
 
   let DATA = null;
   let rooms = [];
-  let busyByWeek = {};
-  let maxWeek = 0;
+  const weekCache = new Map();      // week -> Promise<Map>
+  let renderSeq = 0;
 
   // ---------------------------------------------------------------- 主题
 
@@ -70,7 +70,7 @@
       DATA = await fetch("./demo.json").then((r) => r.json());
     } catch (err) {
       $("result").innerHTML =
-        `<div class="empty"><strong>演示数据没加载出来</strong>${escapeHtml(String(err))}</div>`;
+        `<div class="empty"><strong>元数据没加载出来</strong>${escapeHtml(String(err))}</div>`;
       return;
     }
 
@@ -80,40 +80,66 @@
       campus_name: DATA.campuses.find((c) => c.id === r.campus_id)?.name || r.campus_id || "—",
     }));
 
-    buildIndex();
     fillSelects();
     bindEvents();
+    fillStats();
 
-    state.week = DATA.weeks[0];
-    state.weekday = 1;
+    state.week = defaultWeek();
+    state.weekday = weekdayOfToday() || 1;
     applyStateToUI();
     render();
-    fillStats();
   }
 
-  function buildIndex() {
-    // busyByWeek[week] : Map("roomIdx|weekday|period" -> course)
-    busyByWeek = {};
-    for (const [ri, week, wd, ps, pe, course] of DATA.occ) {
-      const m = (busyByWeek[week] ||= new Map());
-      for (let p = ps; p <= pe; p++) {
-        const k = `${ri}|${wd}|${p}`;
-        if (!m.has(k)) m.set(k, course);
-      }
-    }
-    maxWeek = Math.max(...DATA.weeks);
+  function defaultWeek() {
+    const w = weekOfToday();
+    return w && DATA.weeks.includes(w) ? w : DATA.weeks[0];
+  }
+
+  function weekOfToday() {
+    const now = new Date();
+    const start = new Date(`${TERM_START}T00:00:00`);
+    const days = Math.floor((now - start) / 86400000);
+    return days < 0 ? 0 : Math.floor(days / 7) + 1;
+  }
+
+  function weekdayOfToday() {
+    const d = new Date().getDay();
+    return d === 0 ? 7 : d;
   }
 
   function fillStats() {
     const el = $("hero-stats");
     if (!el) return;
-    const lis = el.querySelectorAll("li b");
-    if (lis[0]) lis[0].textContent = String(rooms.length);
-    if (lis[1]) lis[1].textContent = DATA.occ.length.toLocaleString("zh-CN");
-    if (lis[2]) lis[2].textContent = String(DATA.campuses.length);
-    if (lis[3]) lis[3].textContent = String(DATA.weeks.length);
+    const b = el.querySelectorAll("li b");
+    if (b[0]) b[0].textContent = String(rooms.length);
+    if (b[1]) b[1].textContent = DATA.total.toLocaleString("zh-CN");
+    if (b[2]) b[2].textContent = String(DATA.campuses.length);
+    if (b[3]) b[3].textContent = String(DATA.weeks.length);
     const note = $("demo-note");
     if (note) note.textContent = DATA.note;
+  }
+
+  /** 按周懒加载占用数据，Promise 级缓存避免重复请求 */
+  function ensureWeek(week) {
+    if (weekCache.has(week)) return weekCache.get(week);
+    const p = fetch(`${DATA.occBase}w${week}.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`第 ${week} 周数据缺失（HTTP ${r.status}）`);
+        return r.json();
+      })
+      .then((rows) => {
+        const m = new Map();
+        for (const [ri, wd, ps, pe, course, teacher, klass] of rows) {
+          for (let p2 = ps; p2 <= pe; p2++) {
+            const k = `${ri}|${wd}|${p2}`;
+            if (!m.has(k)) m.set(k, { course, teacher, klass });
+          }
+        }
+        return m;
+      });
+    weekCache.set(week, p);
+    p.catch(() => weekCache.delete(week));   // 失败允许重试
+    return p;
   }
 
   function fillSelects() {
@@ -220,18 +246,11 @@
   }
 
   function jumpToToday() {
-    const now = new Date();
-    const start = new Date(`${TERM_START}T00:00:00`);
-    const days = Math.floor((now - start) / 86400000);
-    const week = days < 0 ? 0 : Math.floor(days / 7) + 1;
-    const weekday = now.getDay() === 0 ? 7 : now.getDay();
-
-    if (week < 1) {
-      toast("学期还没开始", "warn");
-      return;
-    }
+    const week = weekOfToday();
+    const weekday = weekdayOfToday();
+    if (week < 1) { toast("学期还没开始", "warn"); return; }
     if (!DATA.weeks.includes(week)) {
-      toast(`今天是第 ${week} 周，演示数据只放了第 ${DATA.weeks[0]}–${maxWeek} 周`, "warn");
+      toast(`今天是第 ${week} 周，数据只覆盖第 ${DATA.weeks[0]}–${DATA.weeks[DATA.weeks.length - 1]} 周`, "warn");
       return;
     }
     state.week = week;
@@ -254,40 +273,47 @@
     return true;
   }
 
-  function freeRooms() {
-    const busy = busyByWeek[state.week] || new Map();
-    const periods = [...state.periods];
-    return rooms
-      .map((r, idx) => ({ ...r, idx }))
-      .filter((r) => {
-        if (!matchRoom(r)) return false;
-        return periods.every((p) => !busy.has(`${r.idx}|${state.weekday}|${p}`));
-      });
-  }
-
-  function render() {
+  async function render() {
     syncPeriodUI();
+    const seq = ++renderSeq;
     const periods = [...state.periods].sort((a, b) => a - b);
     $("hint").textContent = `${WEEKDAYS[state.weekday]} 第 ${periods.join("、")} 节`;
     $("result").className = "result" + (state.view === "grid" ? " grid-mode" : "");
+    $("result").innerHTML = `<div class="loading"><div class="shimmer"></div></div>`;
+
+    let busy;
+    try {
+      busy = await ensureWeek(state.week);
+    } catch (err) {
+      if (seq === renderSeq) {
+        $("result").innerHTML = `<div class="empty"><strong>取不到第 ${state.week} 周的数据</strong>${escapeHtml(err.message)}</div>`;
+      }
+      return;
+    }
+    if (seq !== renderSeq) return;   // 期间又切了别的条件，丢弃这次结果
 
     if (state.view === "free") {
-      const list = freeRooms();
-      const allDay = list.filter((r) => {
-        const busy = busyByWeek[state.week] || new Map();
+      const list = rooms
+        .map((r, idx) => ({ ...r, idx }))
+        .filter((r) => matchRoom(r)
+          && periods.every((p) => !busy.has(`${r.idx}|${state.weekday}|${p}`)));
+
+      let allDay = 0;
+      for (const r of rooms.map((x, i) => ({ ...x, idx: i }))) {
+        if (!matchRoom(r)) continue;
+        let ok = true;
         for (let p = 1; p <= 12; p++) {
-          if (busy.has(`${r.idx}|${state.weekday}|${p}`)) return false;
+          if (busy.has(`${r.idx}|${state.weekday}|${p}`)) { ok = false; break; }
         }
-        return true;
-      }).length;
+        if (ok) allDay += 1;
+      }
+
       renderSummary(list.length, allDay, periods);
       renderCards(list);
     } else {
-      const list = rooms
-        .map((r, idx) => ({ ...r, idx }))
-        .filter(matchRoom);
+      const list = rooms.map((r, idx) => ({ ...r, idx })).filter(matchRoom);
       renderSummary(list.length, list.length, periods, true);
-      renderGrid(list);
+      renderGrid(list, busy);
     }
   }
 
@@ -326,19 +352,18 @@
     });
   }
 
-  function renderGrid(list) {
+  function renderGrid(list, busy) {
     if (!list.length) {
       $("result").innerHTML = `<div class="empty"><strong>没有教室</strong></div>`;
       return;
     }
-    const busy = busyByWeek[state.week] || new Map();
     const head = Array.from({ length: 12 }, (_, i) => `<th>${i + 1}</th>`).join("");
     const body = list.slice(0, 200).map((r) => {
       const cells = Array.from({ length: 12 }, (_, i) => {
-        const course = busy.get(`${r.idx}|${state.weekday}|${i + 1}`);
-        return course
-          ? `<td class="busy" title="${escapeAttr(course)}">${escapeHtml(short(course, 8))}</td>`
-          : `<td class="free"></td>`;
+        const slot = busy.get(`${r.idx}|${state.weekday}|${i + 1}`);
+        if (!slot) return `<td class="free"></td>`;
+        const title = [slot.course, slot.teacher, slot.klass].filter(Boolean).join(" · ");
+        return `<td class="busy" title="${escapeAttr(title)}">${escapeHtml(short(slot.course, 8))}</td>`;
       }).join("");
       return `<tr><td class="room-col" data-idx="${r.idx}" data-name="${escapeAttr(r.name)}">${escapeHtml(r.name)}</td>${cells}</tr>`;
     }).join("");
@@ -358,19 +383,27 @@
 
   // ---------------------------------------------------------------- 详情
 
-  function openRoom(idx, name) {
+  async function openRoom(idx, name) {
     $("drawer").hidden = false;
     $("drawer-title").textContent = name || "教室详情";
-    const busy = busyByWeek[state.week] || new Map();
+    $("drawer-body").innerHTML = `<div class="loading"><div class="shimmer"></div></div>`;
+
+    let busy;
+    try {
+      busy = await ensureWeek(state.week);
+    } catch (err) {
+      $("drawer-body").innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+      return;
+    }
 
     const rows = [];
     for (let p = 1; p <= 12; p++) {
       const g = PERIOD_GROUPS.find((x) => p >= x.from && p <= x.to);
       const cells = [1, 2, 3, 4, 5, 6, 7].map((d) => {
-        const course = busy.get(`${idx}|${d}|${p}`);
-        return course
-          ? `<td class="b" title="${escapeAttr(course)}">${escapeHtml(short(course, 14))}</td>`
-          : `<td class="f">·</td>`;
+        const slot = busy.get(`${idx}|${d}|${p}`);
+        if (!slot) return `<td class="f">·</td>`;
+        const title = [slot.course, slot.teacher, slot.klass].filter(Boolean).join(" · ");
+        return `<td class="b" title="${escapeAttr(title)}">${escapeHtml(short(slot.course, 14))}</td>`;
       }).join("");
       rows.push(`<tr><th>${p}<br><small>${g.label}</small></th>${cells}</tr>`);
     }
@@ -378,7 +411,9 @@
     $("drawer-body").innerHTML = `<table class="week-table">
       <thead><tr><th>节</th>${[1, 2, 3, 4, 5, 6, 7].map((d) => `<th>${WEEKDAYS[d]}</th>`).join("")}</tr></thead>
       <tbody>${rows.join("")}</tbody></table>
-      <p class="hint" style="margin-top:12px">空白 = 空闲；红色 = 有课。第 ${state.week} 周。</p>`;
+      <p class="hint" style="margin-top:12px">
+        第 ${state.week} 周。空白 = 空闲，红格 = 有课；鼠标悬停看课程与教师（已脱敏）。
+      </p>`;
   }
 
   // ---------------------------------------------------------------- 工具
