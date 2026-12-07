@@ -1,5 +1,7 @@
 # RoomLens · 教室镜
 
+**在线演示 → https://45231hgjkl.github.io/roomlens/**
+
 > 从华东理工大学强智教务系统抓教室占用数据，落到本地 SQLite，用一个随时可查的 WebUI 回答一个问题：**现在哪个教室空着。**
 
 ```
