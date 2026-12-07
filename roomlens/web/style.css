@@ -249,6 +249,9 @@ table.grid tr:hover td.busy { background: #fbe2e2; }
   display: flex; justify-content: flex-end;
   animation: fade .14s ease-out;
 }
+
+/* display:flex 会盖掉 [hidden] 的 UA 样式，必须显式收回 */
+.drawer[hidden] { display: none; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 .drawer-panel {
