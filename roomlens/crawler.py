@@ -55,6 +55,7 @@ async def crawl(
     campus_filter: list[str] | None = None,
     building_filter: list[str] | None = None,
     store: Store | None = None,
+    use_ocr: bool = False,
     verbose: bool = True,
 ) -> CrawlReport:
     settings = settings or load_settings()
@@ -71,7 +72,7 @@ async def crawl(
                 "没有可用会话。先执行 `python -m roomlens login -u 学号`，"
                 "或 `python -m roomlens crawl -u 学号 -p 密码`。"
             )
-        cookies = await login(settings, username, password, verbose=verbose)
+        cookies = await login(settings, username, password, use_ocr=use_ocr, verbose=verbose)
 
     report = CrawlReport(weeks=weeks)
     run_id = store.start_run(term or "auto", weeks)
@@ -89,9 +90,10 @@ async def crawl(
             store.finish_run(run_id, 0, 0, "failed", "学期未知")
             raise RuntimeError("无法确定学年学期，请用 --term 2025-2026-1 指定。")
 
-        campuses = boot["campuses"] or FALLBACK_CAMPUSES
-        if not boot["campuses"]:
-            report.errors.append("页面未解析出校区下拉，使用默认校区兜底")
+        campuses = boot["campuses"]
+        if not campuses:
+            store.finish_run(run_id, 0, 0, "failed", "校区未知")
+            raise RuntimeError("查询页没有解析出校区下拉，页面结构可能变了。")
         if campus_filter:
             campuses = [
                 c for c in campuses
@@ -101,17 +103,17 @@ async def crawl(
         store.upsert_campus([Campus(id=c["value"], name=c["text"]) for c in campuses])
         report.campuses = len(campuses)
 
-        buildings = boot["buildings"] or [{"value": "", "text": "全部教学楼"}]
+        all_buildings = boot["buildings"]
         if building_filter:
-            buildings = [
-                b for b in buildings
+            all_buildings = [
+                b for b in all_buildings
                 if b["value"] in building_filter or b["text"] in building_filter
-            ] or buildings
-        report.buildings = len(buildings)
+            ]
+        report.buildings = len(all_buildings)
 
         if verbose:
             print(f"[抓取] 学期={report.term} 校区={len(campuses)} "
-                  f"楼栋={len(buildings)} 周次={weeks}")
+                  f"楼栋={len(all_buildings)} 周次={weeks}")
 
         semi = asyncio.Semaphore(max(1, settings.concurrency))
         limiter = RateLimiter(settings.request_interval)
@@ -157,10 +159,17 @@ async def crawl(
                 async with lock:
                     inserted += store.add_occupancy(batch)
 
-        jobs = [
-            (c["value"], c["text"], b, w)
-            for c in campuses for b in buildings for w in weeks
-        ]
+        jobs: list[tuple[str, str, dict, int]] = []
+        for campus in campuses:
+            cid = campus["value"]
+            own = [b for b in all_buildings if b.get("campus") == cid]
+            if not own:
+                # 该校区没拿到楼栋列表时退回按校区整体查
+                own = [{"value": "", "text": f"{campus['text']}（整体）", "campus": cid}]
+            for b in own:
+                for w in weeks:
+                    jobs.append((cid, campus["text"], b, w))
+
         try:
             await asyncio.gather(*(worker(*job) for job in jobs))
         except PermissionError:
@@ -171,7 +180,7 @@ async def crawl(
         for room in seen_rooms.values():
             if room.building_id and room.building_id not in known:
                 label = next(
-                    (b["text"] for b in buildings if b.get("value") == room.building_id),
+                    (b["text"] for b in all_buildings if b.get("value") == room.building_id),
                     room.building_id,
                 )
                 known[room.building_id] = Building(

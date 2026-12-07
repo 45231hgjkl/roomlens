@@ -59,6 +59,7 @@ def cmd_login(args: argparse.Namespace) -> int:
         asyncio.run(login(
             settings, args.username, args.password or "",
             captcha=args.captcha, max_attempts=args.attempts,
+            use_ocr=getattr(args, "ocr", False),
         ))
     except Exception as exc:  # noqa: BLE001
         print(f"[登录] 失败：{exc}", file=sys.stderr)
@@ -80,6 +81,7 @@ def cmd_crawl(args: argparse.Namespace) -> int:
             term=args.term or settings.term,
             campus_filter=_split(args.campus) or settings.campuses,
             building_filter=_split(args.building) or settings.buildings,
+            use_ocr=getattr(args, "ocr", False),
         ))
     except Exception as exc:  # noqa: BLE001
         print(f"[抓取] 失败：{exc}", file=sys.stderr)
@@ -118,6 +120,22 @@ def cmd_serve(args: argparse.Namespace) -> int:
     port = args.port or settings.port
     print(f"[服务] RoomLens → http://{host}:{port}")
     uvicorn.run("roomlens.api:app", host=host, port=port, log_level=args.log_level)
+    return 0
+
+
+def cmd_reset(args: argparse.Namespace) -> int:
+    store = Store()
+    tables = ("occupancy", "classroom", "building", "campus", "crawl_run", "meta")
+    if not args.yes:
+        print("这会清空本地库里的所有教室/占用/抓取记录（会话文件不受影响）。")
+        ans = input("确认清空？输入 yes 继续：").strip().lower()
+        if ans != "yes":
+            print("已取消。")
+            return 1
+    for t in tables:
+        store.conn.execute(f"DELETE FROM {t}")
+    store.conn.commit()
+    print(f"[重置] 已清空 {', '.join(tables)}")
     return 0
 
 
@@ -182,6 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("-u", "--username", help="学号 / 工号")
     pl.add_argument("-p", "--password", help="密码（不填则从环境变量 ROOMLENS_PASSWORD 读）")
     pl.add_argument("-c", "--captcha", help="直接给出验证码，跳过交互")
+    pl.add_argument("--ocr", action="store_true", help="用 ddddocr 自动识别验证码")
     pl.add_argument("--cookie", help="浏览器复制的 cookie 串，绕过登录")
     pl.add_argument("--attempts", type=int, default=4)
     pl.set_defaults(func=cmd_login)
@@ -193,6 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--weeks", help="周次，如 1-16 或 1,3,5")
     pc.add_argument("--campus", help="校区 id，逗号分隔")
     pc.add_argument("--building", help="教学楼 id，逗号分隔")
+    pc.add_argument("--ocr", action="store_true", help="用 ddddocr 自动识别验证码")
     pc.set_defaults(func=cmd_crawl)
 
     ps = sub.add_parser("seed", help="写入演示数据")
@@ -208,6 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     pt = sub.add_parser("stat", help="查看本地库状态")
     pt.set_defaults(func=cmd_stat)
+
+    pr = sub.add_parser("reset", help="清空本地库（保留会话）")
+    pr.add_argument("-y", "--yes", action="store_true", help="跳过确认")
+    pr.set_defaults(func=cmd_reset)
 
     pe = sub.add_parser("export", help="导出某个时段的空闲教室 CSV")
     pe.add_argument("--term")

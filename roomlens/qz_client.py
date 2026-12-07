@@ -80,19 +80,63 @@ class QzClient:
     # ---------- 基础数据 ----------
 
     async def bootstrap(self) -> dict:
-        """返回 {'term': str, 'captcha_free': bool, 'campuses': [...], 'buildings': [...], 'selects': {...}}"""
+        """返回 {'term': str, 'campuses': [...], 'buildings': [...], 'selects': {...}}
+
+        campuses 来自查询页静态下拉；buildings 要按校区打 getJxlByAjax 才能拿全
+        （页面上的 jzwid 下拉初始是空的，由 onChangeXq 联动填充）。
+        """
         html = await self.classroom_page()
         selects = parse_selects(html)
         term = pick_term(selects, self.s.term)
 
         campuses = _options(selects, ("xqid", "xq", "xqId"))
-        buildings = _options(selects, ("jzwid", "jzw", "jxlid", "jzwId"))
+        buildings: list[dict] = []
+        for campus in campuses:
+            for b in await self.fetch_buildings(campus["value"]):
+                b["campus"] = campus["value"]
+                buildings.append(b)
+
         return {
             "term": term,
             "campuses": campuses,
             "buildings": buildings,
             "selects": {k: v for k, v in selects.items()},
         }
+
+    async def fetch_buildings(self, campus_id: str) -> list[dict]:
+        """POST /jsxsd/kbcx/getJxlByAjax -> [{'value': dm, 'text': dmmc}]"""
+        try:
+            r = await self.c.post(
+                self.s.url("/jsxsd/kbcx/getJxlByAjax"), data={"xqid": campus_id}
+            )
+        except httpx.HTTPError:
+            return []
+        if r.status_code != 200:
+            return []
+        try:
+            payload = r.json()
+        except Exception:  # noqa: BLE001
+            return []
+        if isinstance(payload, dict):
+            payload = payload.get("data") or payload.get("rows") or payload.get("list") or []
+        out: list[dict] = []
+        for item in payload or []:
+            if not isinstance(item, dict):
+                continue
+            value = item.get("dm") or item.get("id") or item.get("value") or ""
+            text = item.get("dmmc") or item.get("mc") or item.get("text") or ""
+            if value and text:
+                out.append({"value": str(value), "text": str(text)})
+        return out
+
+    async def max_periods(self, term: str) -> int:
+        """GET /jsxsd/kbxx/initJc?xnxq=... -> 每天最大节次（mtdjs）。"""
+        try:
+            r = await self.c.get(self.s.url("/jsxsd/kbxx/initJc"), params={"xnxq": term})
+            data = r.json()
+            return int(data.get("mtdjs") or 0)
+        except Exception:  # noqa: BLE001
+            return 0
 
     # ---------- 占用抓取 ----------
 

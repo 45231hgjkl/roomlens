@@ -19,6 +19,7 @@ __pycache__/
 build/
 dist/
 .venv/
+.venv*/
 venv/
 
 # 编辑器

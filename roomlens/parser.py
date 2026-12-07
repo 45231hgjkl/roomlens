@@ -1,8 +1,17 @@
 """强智（QZ）页面解析：下拉选项、教室占用网格、教室清单。
 
-强智不同学校、不同版本的 ``kbxx_classroom_ifr`` 返回结构有差异，这里做
-自适应：先把表格展开成二维网格（处理 rowspan / colspan），再按表头语义
-判断「行=教室，列=星期」还是「行=教室，列=节次」。
+强智 ``kbxx_classroom_ifr`` 的典型返回是两行表头的大表：
+
+    行0:  (空)  星期一(colspan=6)  星期二(colspan=6) ... 星期日
+    行1:  教室\\节次  01~02节  03~04节 ... 11~12节  (每天重复 6 段)
+    行2+: 教室名 + 42 个占用格
+
+一门连上 4 节的课会以 colspan=2 横跨两个时段列，因此要把 origin 单元格
+覆盖的列合并成一个 ``[period_start, period_end]`` 区间。
+
+同时兼容两种紧凑布局：
+    A) 行 = 教室，列 = 星期，节次写在单元格文本里
+    B) 行 = 教室，列 = 节次，星期由调用方传入
 """
 
 from __future__ import annotations
@@ -93,6 +102,8 @@ class Cell:
     text: str
     origin: bool = True       # 是否为合并单元格的左上角
     tag: str = "td"
+    rowspan: int = 1
+    colspan: int = 1
 
 
 @dataclass
@@ -129,6 +140,7 @@ def expand_table(table: Tag) -> Grid:
                     grid.cells[(r + dr, c + dc)] = Cell(
                         row=r + dr, col=c + dc, text=text,
                         origin=(dr == 0 and dc == 0), tag=cell.name or "td",
+                        rowspan=rs, colspan=cs,
                     )
             c += cs
         r += 1
@@ -153,6 +165,8 @@ def biggest_table(html: str) -> Tag | None:
 _WEEK_HEADER = re.compile(r"星期|周[一二三四五六日天]")
 _PERIOD_HEADER = re.compile(r"节|第\s*\d+\s*[-~]\s*\d+")
 
+_SKIP_CELLS = {"-", "—", "/", "无", "空", "　"}
+
 
 @dataclass
 class RoomOccupancyRow:
@@ -172,22 +186,39 @@ def _split_cell(text: str) -> tuple[str, str, str]:
         return ("", "", "")
     course = lines[0]
     teacher = lines[1] if len(lines) > 1 else ""
-    klass = lines[2] if len(lines) > 2 else ""
-    # 常见形态：课程名 教室 教师 —— 超过 3 行时把尾巴并进班级
-    if len(lines) > 3:
-        klass = " ".join(lines[2:])
+    klass = " ".join(lines[2:]) if len(lines) > 2 else (lines[2] if len(lines) > 2 else "")
     return (course, teacher, klass)
+
+
+def _locate_headers(grid: Grid) -> tuple[int, int]:
+    """返回 (星期行, 节次行)，找不到为 -1。
+
+    判定用列占比而不是绝对数量：真实表格是 43 列（1 列教室 + 42 列时段），
+    表头行里几乎每一列都是「星期一」或「01~02节」；数据行只有零星几列含
+    节次字样，占比一卡就区分开了。
+    """
+    weekday_row = period_row = -1
+    cols = max(1, grid.cols)
+    wd_min = max(2, int(cols * 0.5))
+    pd_min = max(2, int(cols * 0.6) + 1)
+
+    for r in range(min(5, grid.rows)):
+        row = grid.row_values(r)
+        wd_hits = sum(1 for v in row if parse_weekday_token(v))
+        pd_hits = sum(1 for v in row if parse_period_token(v)[0])
+        if weekday_row < 0 and wd_hits >= wd_min:
+            weekday_row = r
+            continue
+        if period_row < 0 and pd_hits >= pd_min and wd_hits == 0:
+            if weekday_row < 0 or r <= weekday_row + 1:
+                period_row = r
+    return weekday_row, period_row
 
 
 def parse_occupancy_grid(
     html: str, fallback_weekday: int = 0, fallback_week: int = 0,
 ) -> list[RoomOccupancyRow]:
-    """解析教室占用表格。
-
-    支持两种布局：
-      A) 行 = 教室，列 = 星期（单元格里自带节次，或整列就是某一天的节次）
-      B) 行 = 教室，列 = 节次（weekday 由 fallback_weekday 提供）
-    """
+    """解析教室占用表格，返回「教室 × 星期 × 节次区间」记录。"""
     table = biggest_table(html)
     if table is None:
         return []
@@ -196,102 +227,118 @@ def parse_occupancy_grid(
     if grid.rows < 2 or grid.cols < 2:
         return []
 
-    # 找表头行：包含"星期"或"节"字样的前 3 行
-    header_row = -1
-    for r in range(min(3, grid.rows)):
-        row_text = " ".join(grid.row_values(r))
-        if _WEEK_HEADER.search(row_text) or _PERIOD_HEADER.search(row_text):
-            header_row = r
-            break
-    if header_row < 0:
-        header_row = 0
+    weekday_row, period_row = _locate_headers(grid)
+    header_end = max(weekday_row, period_row, 0)
 
-    # 列语义
-    col_weekday: dict[int, int] = {}
-    col_period: dict[int, tuple[int, int]] = {}
+    # 列语义：星期取 weekday_row，节次取 period_row
+    cols: dict[int, tuple[int, int, int]] = {}
     for c in range(grid.cols):
-        hdr = grid.get(header_row, c)
-        if not hdr:
-            # 多行表头：向上合并
-            hdr = " ".join(
-                grid.get(r, c) for r in range(max(0, header_row - 1), header_row + 1)
-            )
-        wd = parse_weekday_token(hdr)
-        if wd:
-            col_weekday[c] = wd
-            continue
-        ps, pe = parse_period_token(hdr)
-        if ps:
-            col_period[c] = (ps, pe)
+        wd = parse_weekday_token(grid.get(weekday_row, c)) if weekday_row >= 0 else 0
+        ps = pe = 0
+        if period_row >= 0:
+            ps, pe = parse_period_token(grid.get(period_row, c))
+        if not wd:
+            wd = fallback_weekday
+        cols[c] = (wd, ps, pe)
+
+    has_period_header = any(ps for (_, ps, _) in cols.values())
 
     rows_out: list[RoomOccupancyRow] = []
-    for r in range(header_row + 1, grid.rows):
-        # 行首教室名：取最左侧非空、且不像节次/星期的文本
-        room_name = ""
+    for r in range(header_end + 1, grid.rows):
+        # 行首教室名：最左侧不是星期/节次的非空格
         name_col = -1
+        room_name = ""
         for c in range(grid.cols):
-            txt = grid.get(r, c)
-            if not txt:
+            cell = grid.cells.get((r, c))
+            if cell is None or not cell.text.strip():
                 continue
+            txt = cell.text.strip()
             if parse_weekday_token(txt) or parse_period_token(txt)[0]:
                 continue
-            room_name = one_line(txt)
-            name_col = c
+            name_col, room_name = c, one_line(txt)
             break
-        if not room_name:
+        if name_col < 0 or not room_name:
             continue
 
         for c in range(name_col + 1, grid.cols):
             cell = grid.cells.get((r, c))
             if cell is None or not cell.origin:
                 continue
-            text = cell.text
-            if not text.strip():
+            text = cell.text.strip()
+            if not text or text in _SKIP_CELLS:
                 continue
-            if text.strip() in {"-", "—", "/", "无", "空"}:
+
+            span = [
+                cc for cc in range(c, min(c + max(1, cell.colspan), grid.cols))
+                if cc in cols
+            ]
+            if not span:
+                continue
+            wd = cols[span[0]][0]
+            if not wd:
+                continue
+
+            if has_period_header:
+                # 列位置为准 —— 单元格里的 "(1-8周)" 是周次，不是节次
+                ps = min(cols[cc][1] for cc in span)
+                pe = max(cols[cc][2] for cc in span)
+            else:
+                ps, pe = parse_period_token(text)
+                if not ps:
+                    ps, pe = cols[span[0]][1], cols[span[0]][2]
+            if not ps:
                 continue
 
             course, teacher, klass = _split_cell(text)
-
-            # 情况 A：列 = 星期
-            if col_weekday:
-                wd = col_weekday.get(c, fallback_weekday)
-                ps, pe = parse_period_token(text)
-                if not ps:
-                    ps, pe = parse_period_token(grid.get(header_row, c))
-                if not ps:
-                    ps, pe = (1, 12)
-                if not wd:
-                    continue
-                rows_out.append(RoomOccupancyRow(
-                    room_name=room_name, weekday=wd, period_start=ps,
-                    period_end=pe, raw=one_line(text),
-                    course=course, teacher=teacher, class_name=klass,
-                ))
-                continue
-
-            # 情况 B：列 = 节次
-            ps, pe = col_period.get(c, (0, 0))
-            if not ps:
-                ps, pe = parse_period_token(text)
-            if not ps:
-                continue
-            wd = fallback_weekday
-            if not wd:
-                continue
             rows_out.append(RoomOccupancyRow(
                 room_name=room_name, weekday=wd, period_start=ps,
                 period_end=pe, raw=one_line(text),
                 course=course, teacher=teacher, class_name=klass,
             ))
 
-    return rows_out
+    return _merge_adjacent(rows_out)
+
+
+def _merge_adjacent(rows: list[RoomOccupancyRow]) -> list[RoomOccupancyRow]:
+    """同一教室 + 星期 + 课程 + 教师 + 班级的相邻节次合并成一段。
+
+    强智会把连上 4 节的课在 01~02 和 03~04 两个格子里各写一遍，
+    不合并的话 WebUI 里同一门课会显示成两条。
+    """
+    if not rows:
+        return rows
+
+    buckets: dict[tuple, list[RoomOccupancyRow]] = {}
+    for row in rows:
+        key = (row.room_name, row.weekday, row.course, row.teacher, row.class_name)
+        buckets.setdefault(key, []).append(row)
+
+    merged: list[RoomOccupancyRow] = []
+    for group in buckets.values():
+        group.sort(key=lambda x: (x.period_start, x.period_end))
+        current = group[0]
+        for nxt in group[1:]:
+            if nxt.period_start <= current.period_end + 1:
+                current = RoomOccupancyRow(
+                    room_name=current.room_name,
+                    weekday=current.weekday,
+                    period_start=min(current.period_start, nxt.period_start),
+                    period_end=max(current.period_end, nxt.period_end),
+                    raw=current.raw,
+                    course=current.course,
+                    teacher=current.teacher,
+                    class_name=current.class_name,
+                )
+            else:
+                merged.append(current)
+                current = nxt
+        merged.append(current)
+
+    merged.sort(key=lambda x: (x.room_name, x.weekday, x.period_start))
+    return merged
 
 
 # ---------------------------------------------------------------- 教室清单
-
-
-_ROOM_CELL = re.compile(r"^[A-Za-z\u4e00-\u9fa5]{0,6}\d{3,4}[A-Za-z]?$")
 
 
 def parse_room_list(html: str) -> list[dict]:

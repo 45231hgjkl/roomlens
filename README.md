@@ -44,20 +44,27 @@ python -m roomlens serve         # 打开 http://127.0.0.1:8770
 ### 1. 登录一次，保存会话
 
 ```bash
-python -m roomlens login -u 你的学号
-# 终端会打印验证码图片路径（data/captcha.jpg），打开图片输入 4 位字符
+python -m roomlens login -u 你的学号 --ocr
 ```
 
-会话写到 `data/cookies.json`，后续抓取直接复用，不用每次输验证码。
+`--ocr` 需要 `ddddocr`（装着 onnxruntime，只出 64 位 wheel）。想自动化就这么装：
 
-不方便交互登录时，两种替代方式：
+```bash
+uv venv .venv311 --python 3.11
+uv pip install --python .venv311/Scripts/python.exe ddddocr httpx beautifulsoup4 lxml pillow
+.venv311/Scripts/python.exe -m roomlens login -u 你的学号 --ocr
+```
+
+不加 `--ocr` 就走人工：终端打印验证码图片路径（`data/captcha.jpg`），打开输入 4 位字符。
+
+会话写到 `data/cookies.json`，后续抓取直接复用，不用每次过验证码。另外两种替代方式：
 
 ```bash
 # 直接给验证码
 python -m roomlens login -u 学号 -c AB3D
 
 # 或从浏览器里复制 cookie（打开教务系统 → F12 → Network → 任一请求的 Cookie）
-python -m roomlens login --cookie "JSESSIONID=xxxx; ..."
+python -m roomlens login --cookie "JSESSIONID=xxxx; SERVERID=166"
 ```
 
 ### 2. 抓取
@@ -66,11 +73,11 @@ python -m roomlens login --cookie "JSESSIONID=xxxx; ..."
 # 默认：当前学期，第 1-20 周，全部校区全部教学楼
 python -m roomlens crawl
 
-# 只抓最近四周的 A 教和 B 教
-python -m roomlens crawl --weeks 1-4 --building F-A,F-B --term 2025-2026-1
+# 只抓前四周，只在奉贤（校区 id 是 1=徐汇 2=奉贤 3=金山）
+python -m roomlens crawl --weeks 1-4 --campus 2
 ```
 
-抓取会按「教学楼 × 周次」并发请求 `kbxx_classroom_ifr`，默认并发 4、每次请求间隔 0.8 秒，可以在 `data/config.json` 里调。
+抓取会先按校区打 `getJxlByAjax` 拿教学楼清单，再按「教学楼 × 周次」并发请求 `kbxx_classroom_ifr`。默认并发 4、每次请求间隔 0.8 秒，可在 `data/config.json` 里调。
 
 ### 3. 起来查
 
@@ -84,10 +91,11 @@ python -m roomlens serve
 
 | 命令 | 作用 |
 |---|---|
-| `roomlens login -u 学号` | 登录并缓存会话（含验证码交互） |
+| `roomlens login -u 学号 [--ocr]` | 登录并缓存会话（OCR 或人工输入验证码） |
 | `roomlens login --cookie "..."` | 用浏览器 cookie 直接建会话 |
 | `roomlens crawl [--weeks 1-16] [--term ...] [--campus ...] [--building ...]` | 抓教室占用 |
 | `roomlens seed [--weeks 20] [--reset]` | 写入演示数据 |
+| `roomlens reset [-y]` | 清空本地库（保留会话文件） |
 | `roomlens serve [--host] [--port]` | 启动 WebUI（默认 127.0.0.1:8770） |
 | `roomlens stat` | 看本地库规模与抓取历史 |
 | `roomlens export --week 3 --weekday 2 --periods 1-4 --out free.csv` | 导出空闲教室 |
@@ -155,9 +163,13 @@ roomlens/
 
 ## 实现要点
 
-**登录**：强智把账号密码拼成 `base64(用户名)%%%base64(密码)` 放进 `encoded` 字段 POST 给 `/jsxsd/xk/LoginToXk`，配合 `verifycode.servlet` 的图片验证码。RoomLens 用同名函数复刻了这个编码，并把会话持久化，避免重复过验证码。
+**登录**：强智的登录不是简单 base64。`onSubmint()` 先 POST `/jsxsd/xk/LoginToXk?flag=sess`，服务端返回 `scode#sxh`；前端把明文 `学号%%%密码` 的前 20 个字符逐个输出，每个字符后插入 `scode` 开头 `sxh[i]` 个字符（`scode` 同步前移），第 20 位之后原样追加，结果塞进 `encoded` 字段。`weave_encoded()` 复刻了这段插噪逻辑——这是本项目最关键的一处协议还原。
 
-**表格解析**：不同学校/版本的 `kbxx_classroom_ifr` 返回结构不一致，`parser.py` 先把 HTML 表格按 `rowspan`/`colspan` 展开成二维网格，再用表头语义判断是「行=教室，列=星期」还是「行=教室，列=节次」，最后从单元格里拆课程 / 教师 / 班级。解析不出来时会退化为保留原始文本。
+**验证码**：`verifycode.servlet` 出 62×22 的 JPEG，4 位字符。`ocr_captcha()` 先放大 4 倍 + 二值化再喂 ddddocr，实测长度命中率 12/12；识别失败会自动刷新重试。没装 ddddocr 时退化到人工输入。
+
+**教学楼**：查询页的 `jzwid` 下拉初始是空的，靠 `onChangeXq` 打 `POST /jsxsd/kbcx/getJxlByAjax`（参数 `xqid`）拿 `[{dm, dmmc}]`。抓取前先补齐楼栋清单，才能按楼精确查询——否则只能整个校区拉一次，返回 900KB 的大表。
+
+**表格解析**：`kbxx_classroom_ifr` 是两行表头（星期 + `01~02节`）的大表，一门连上 4 节的课会以 colspan 横跨两个时段列。`parser.py` 先按 rowspan/colspan 展开成二维网格，用**列占比**判定表头行（43 列里 42 列是节次才算表头，避免把数据行里的「(1-8周)」误认成节次），再按 origin 单元格的 colspan 合并成 `[period_start, period_end]`。最后 `_merge_adjacent()` 把同一门课相邻的节次段拼成一段。
 
 **幂等**：`occupancy` 上有唯一索引，同一批数据重复抓取不会膨胀；每次抓取在 `crawl_run` 里留一条审计记录。
 
@@ -165,13 +177,13 @@ roomlens/
 
 ## 已知限制
 
-- 教室**容量**目前解析自查询页的表格，多数强智部署不返回，因此 WebUI 的容量筛选在真实数据下可能全为 0；演示数据里是带容量的。
-- 教学楼下拉如果由 JS 异步加载，`bootstrap` 只能读到静态 `<option>`，此时会退化成「按校区整体查询」（不传 `jzwid`），教室名里可能带楼名前缀，需要在 `data/config.json` 里用 `buildings` 手工指定楼栋 ID。
+- 教室**容量**教务系统不提供，库里 `capacity` 全为 0，WebUI 的容量筛选目前只对演示数据生效。
+- 金山校区（id=3）的课表接口返回空，实际抓不到教室。
+- 验证码 OCR 依赖 `ddddocr`（含 onnxruntime，只出 64 位 wheel），32 位 Python 装不上，需要单独建 64 位 venv。
 - 学期切换后需要重新 `crawl`，历史学期数据会保留在同一张表里按 `term` 区分。
-- 验证码没有接 OCR，走的是人工输入或 cookie 注入——这两种最稳。
 - 排课数据以教务系统为准，临时调课/借用教室未必及时反映。
-- `probe/` 下的两个脚本是抓包阶段的探测脚本，保留下来作为协议参考，`p2` 的路径候选表就是 `qz_client.py` 里接口的来源。
+- `probe/` 下的脚本是协议探测过程的留存（登录页结构、插噪串、表格结构、教学楼接口），其中 `p4_login_flow.py` 是完整登录链路的独立对照实现。
 
 ## 使用边界
 
-抓的是自己账号本来就能看的页面，别把并发调高到让教务系统报警——默认参数已经很保守了。数据仅供个人选自习室用。
+抓的是自己账号本来就能看到的页面，别把并发调到让教务系统报警——默认参数已经很保守了。数据仅供个人选自习室用。
