@@ -1,5 +1,15 @@
 /* RoomLens GitHub Pages 演示 —— 纯前端，元数据来自 demo.json，占用按周懒加载。 */
 (() => {
+  // 版本号由 tools/build_docs.py 注入到 <script src="./demo.js?v=...">，
+  // 下游所有 fetch 都带上它，换版本即是换缓存键，避免拿到上一版数据。
+  const ASSET_VERSION = (() => {
+    const src = document.currentScript?.src || "";
+    const m = src.match(/[?&]v=([^&]+)/);
+    return m ? m[1] : "";
+  })();
+  const cacheBust = (url) =>
+    ASSET_VERSION ? `${url}${url.includes("?") ? "&" : "?"}v=${ASSET_VERSION}` : url;
+
   const $ = (id) => document.getElementById(id);
   const WEEKDAYS = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const PERIOD_GROUPS = [
@@ -67,7 +77,7 @@
     $("theme-toggle").onclick = toggleTheme;
 
     try {
-      DATA = await fetch("./demo.json").then((r) => r.json());
+      DATA = await fetch(cacheBust("./demo.json")).then((r) => r.json());
     } catch (err) {
       $("result").innerHTML =
         `<div class="empty"><strong>元数据没加载出来</strong>${escapeHtml(String(err))}</div>`;
@@ -122,7 +132,7 @@
   /** 按周懒加载占用数据，Promise 级缓存避免重复请求 */
   function ensureWeek(week) {
     if (weekCache.has(week)) return weekCache.get(week);
-    const p = fetch(`${DATA.occBase}w${week}.json`)
+    const p = fetch(cacheBust(`${DATA.occBase}w${week}.json`))
       .then((r) => {
         if (!r.ok) throw new Error(`第 ${week} 周数据缺失（HTTP ${r.status}）`);
         return r.json();
