@@ -5,7 +5,7 @@
  *       chrome --headless=new --remote-debugging-port=9223
  */
 const CDP = "http://127.0.0.1:9223";
-const PAGE = "http://127.0.0.1:8788/";
+const PAGE = process.env.PAGE_URL || "http://127.0.0.1:8788/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
