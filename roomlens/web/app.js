@@ -81,6 +81,14 @@
     campus.innerHTML = `<option value="">全部校区</option>` +
       (ov.campuses || []).map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
 
+    // 教务系统不提供教室容量时，别让筛选框看起来能用
+    const cap = $("capacity");
+    if (cap) {
+      cap.disabled = !ov.has_capacity;
+      cap.placeholder = ov.has_capacity ? "0" : "教务无容量";
+      cap.title = ov.has_capacity ? "" : "教务系统未返回容量数据";
+    }
+
     refreshBuildings();
   }
 

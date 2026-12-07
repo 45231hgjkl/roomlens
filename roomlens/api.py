@@ -37,6 +37,9 @@ def overview() -> dict:
     st = s.stats()
     terms = st["terms"] or [st["last_term"] or "未知学期"]
     term = st["last_term"] if st["last_term"] in terms else terms[0]
+    has_capacity = bool(
+        s.conn.execute("SELECT 1 FROM classroom WHERE capacity > 0 LIMIT 1").fetchone()
+    )
     return {
         **st,
         "term": term,
@@ -45,6 +48,7 @@ def overview() -> dict:
         "campuses": s.campuses(),
         "buildings": s.buildings(),
         "source": st["source"] or "empty",
+        "has_capacity": has_capacity,
     }
 
 
