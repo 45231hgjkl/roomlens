@@ -34,9 +34,68 @@
     return res.json();
   };
 
+  // ---------------------------------------------------------------- 主题
+
+  const THEME_KEY = "roomlens-theme";
+  const prefersDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+
+  function effectiveTheme() {
+    const set = document.documentElement.dataset.theme;
+    if (set === "dark" || set === "light") return set;
+    return prefersDark() ? "dark" : "light";
+  }
+
+  function syncThemeIcon() {
+    const btn = $("theme-toggle");
+    if (!btn) return;
+    const dark = effectiveTheme() === "dark";
+    btn.textContent = dark ? "☀" : "☾";
+    btn.title = dark ? "切到浅色" : "切到深色";
+  }
+
+  function initTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch { /* 隐私模式下 localStorage 可能被禁 */ }
+    syncThemeIcon();
+    window.matchMedia?.("(prefers-color-scheme: dark)")
+      .addEventListener?.("change", syncThemeIcon);
+  }
+
+  function toggleTheme() {
+    const next = effectiveTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = next === "dark" ? "#0e1116" : "#f4f6f9";
+    syncThemeIcon();
+  }
+
+  // ---------------------------------------------------------------- 轻提示
+
+  let toastTimer = null;
+  function toast(message, kind = "info") {
+    let el = $("toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "toast";
+      el.className = "toast";
+      document.body.appendChild(el);
+    }
+    el.textContent = message;
+    el.dataset.kind = kind;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
   // ---------------------------------------------------------------- 初始化
 
   async function boot() {
+    initTheme();
     bindEvents();
     try {
       const ov = await api("/api/overview");
@@ -58,11 +117,16 @@
 
   function renderMeta(ov) {
     const src = ov.source === "mock" ? "演示数据" : ov.source === "ecust-jsxsd" ? "教务系统" : "空库";
+    const t = ov.today || {};
+    const todayPill = t.week > 0
+      ? `<span class="today-pill">今天 <b>第 ${t.week} 周 ${WEEKDAYS[t.weekday]}</b></span>`
+      : "";
     $("meta").innerHTML = `
+      ${todayPill}
       <span>数据源 <b>${src}</b></span>
       <span>教室 <b>${ov.classrooms}</b> 间</span>
       <span>占用 <b>${ov.occupancy}</b> 条</span>
-      <span>更新 <b>${ov.last_crawl || "—"}</b></span>`;
+      <span class="meta-updated">更新 <b>${ov.last_crawl || "—"}</b></span>`;
   }
 
   function fillSelects(ov) {
@@ -155,6 +219,8 @@
   // ---------------------------------------------------------------- 事件
 
   function bindEvents() {
+    $("theme-toggle").onclick = toggleTheme;
+    $("today-btn").onclick = jumpToToday;
     $("term").onchange = () => { state.term = $("term").value; run(); };
     $("week").onchange = () => { state.week = +$("week").value; run(); };
     $("weekday").onchange = () => { state.weekday = +$("weekday").value; run(); };
@@ -219,6 +285,42 @@
     document.querySelectorAll("#periods button[data-p]").forEach((btn) => {
       btn.classList.toggle("on", state.periods.has(+btn.dataset.p));
     });
+  }
+
+  /** 把周次 / 星期对齐到今天 */
+  async function jumpToToday() {
+    const btn = $("today-btn");
+    btn.disabled = true;
+    btn.classList.add("busy");
+    try {
+      const t = await api("/api/today", { term: state.term });
+
+      if (t.week === null) {
+        toast("不知道这学期第一周从哪天开始，请在 data/config.json 里设 term_start", "warn");
+        return;
+      }
+      if (t.week < 1) {
+        toast("学期还没开始，今天不属于任何教学周", "warn");
+        return;
+      }
+
+      const weeks = state.overview?.weeks || [];
+      if (weeks.length && !weeks.includes(t.week)) {
+        toast(`今天是第 ${t.week} 周，但库里只有第 ${weeks[0]}–${weeks[weeks.length - 1]} 周的数据`, "warn");
+        return;
+      }
+
+      state.week = t.week;
+      state.weekday = t.weekday;
+      applyStateToUI();
+      await run();
+      toast(`已定位到第 ${t.week} 周 ${WEEKDAYS[t.weekday]}（${t.date}）`, "ok");
+    } catch (err) {
+      toast(`定位失败：${err.message}`, "error");
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("busy");
+    }
   }
 
   // ---------------------------------------------------------------- 查询

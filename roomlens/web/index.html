@@ -2,8 +2,24 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RoomLens · 华理空教室</title>
+<meta name="theme-color" content="#f4f6f9">
+<script>
+  /* 在样式生效前定好主题，避免深色模式下的白屏闪烁 */
+  (function () {
+    try {
+      var saved = localStorage.getItem("roomlens-theme");
+      var dark = saved ? saved === "dark"
+                       : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.content = dark ? "#0e1116" : "#f4f6f9";
+    } catch (e) {
+      document.documentElement.dataset.theme = "light";
+    }
+  })();
+</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🔍</text></svg>">
 </head>
@@ -17,7 +33,10 @@
       <p>华东理工大学 · 教室信息镜</p>
     </div>
   </div>
-  <div class="meta" id="meta"></div>
+  <div class="topbar-right">
+    <div class="meta" id="meta"></div>
+    <button class="icon theme-toggle" id="theme-toggle" title="切换深色 / 浅色" aria-label="切换主题">◐</button>
+  </div>
 </header>
 
 <section class="controls">
@@ -79,6 +98,9 @@
     </div>
     <div class="spacer"></div>
     <span class="hint" id="hint"></span>
+    <button class="ghost" id="today-btn" title="跳到今天所在的周次和星期">
+      <span class="today-dot"></span>今天
+    </button>
     <button class="primary" id="search">查询</button>
   </div>
 </section>

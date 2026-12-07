@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import load_settings
 from .store import Store
+from .termdate import describe
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -40,6 +42,10 @@ def overview() -> dict:
     has_capacity = bool(
         s.conn.execute("SELECT 1 FROM classroom WHERE capacity > 0 LIMIT 1").fetchone()
     )
+    today_info = describe(term, date.today(), load_settings().term_start)
+    today_info["in_range"] = bool(
+        today_info["week"] and today_info["week"] in (s.weeks(term) if term else [])
+    )
     return {
         **st,
         "term": term,
@@ -49,7 +55,20 @@ def overview() -> dict:
         "buildings": s.buildings(),
         "source": st["source"] or "empty",
         "has_capacity": has_capacity,
+        "today": today_info,
     }
+
+
+@app.get("/api/today")
+def today(term: str = Query("")) -> dict:
+    """今天落在第几周星期几 —— 「今天」按钮的数据来源。"""
+    s = store()
+    term = term or (s.stats()["last_term"] or "")
+    info = describe(term, date.today(), load_settings().term_start)
+    weeks = s.weeks(term) if term else []
+    info["available_weeks"] = weeks
+    info["in_range"] = bool(info["week"] and info["week"] in weeks)
+    return info
 
 
 @app.get("/api/free")

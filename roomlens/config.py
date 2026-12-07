@@ -33,6 +33,7 @@ class Settings:
 
     # —— 抓取范围 ——
     term: str = ""                  # 空 = 自动读取教务当前学期
+    term_start: str = ""            # 第一周周一（YYYY-MM-DD），空 = 用内置校历表
     weeks: list[int] = field(default_factory=lambda: list(range(1, 21)))
     campuses: list[str] = field(default_factory=list)   # 空 = 全部
     buildings: list[str] = field(default_factory=list)  # 空 = 全部
