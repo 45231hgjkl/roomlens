@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomLens · 华理空教室</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🔍</text></svg>">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">RL</span>
+    <div>
+      <h1>RoomLens</h1>
+      <p>华东理工大学 · 教室信息镜</p>
+    </div>
+  </div>
+  <div class="meta" id="meta"></div>
+</header>
+
+<section class="controls">
+  <div class="row">
+    <label class="field">
+      <span>学期</span>
+      <select id="term"></select>
+    </label>
+    <label class="field">
+      <span>周次</span>
+      <select id="week"></select>
+    </label>
+    <label class="field">
+      <span>星期</span>
+      <select id="weekday"></select>
+    </label>
+    <label class="field">
+      <span>校区</span>
+      <select id="campus"></select>
+    </label>
+    <label class="field">
+      <span>教学楼</span>
+      <select id="building"></select>
+    </label>
+    <label class="field">
+      <span>最小容量</span>
+      <input id="capacity" type="number" min="0" step="10" value="0" placeholder="0">
+    </label>
+    <label class="field grow">
+      <span>教室关键字</span>
+      <input id="keyword" type="search" placeholder="如 A1 / 信息楼">
+    </label>
+  </div>
+
+  <div class="row periods">
+    <span class="row-label">节次</span>
+    <div class="chips" id="periods">
+      <button data-p="1">1</button><button data-p="2">2</button>
+      <button data-p="3">3</button><button data-p="4">4</button>
+      <span class="gap"></span>
+      <button data-p="5">5</button><button data-p="6">6</button>
+      <button data-p="7">7</button><button data-p="8">8</button>
+      <span class="gap"></span>
+      <button data-p="9">9</button><button data-p="10">10</button>
+      <button data-p="11">11</button><button data-p="12">12</button>
+    </div>
+    <div class="presets">
+      <button data-preset="1-4">上午</button>
+      <button data-preset="5-8">下午</button>
+      <button data-preset="9-12">晚上</button>
+      <button data-preset="1-12">全天</button>
+    </div>
+  </div>
+
+  <div class="row actions">
+    <div class="tabs">
+      <button class="tab active" data-view="free">空闲教室</button>
+      <button class="tab" data-view="grid">占用总览</button>
+    </div>
+    <div class="spacer"></div>
+    <span class="hint" id="hint"></span>
+    <button class="primary" id="search">查询</button>
+  </div>
+</section>
+
+<main>
+  <div id="summary" class="summary"></div>
+  <div id="result" class="result"></div>
+</main>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-panel">
+    <header>
+      <h2 id="drawer-title">教室详情</h2>
+      <button class="icon" id="drawer-close">✕</button>
+    </header>
+    <div id="drawer-body"></div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

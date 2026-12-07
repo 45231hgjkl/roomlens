@@ -1,0 +1,28 @@
+# 运行产物
+data/
+*.db
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 凭据与抓取缓存
+.env
+cookies.json
+config.json
+probe/out/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store
