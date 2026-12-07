@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RoomLens · 华理空教室查询</title>
+<meta name="description" content="RoomLens 抓取华东理工大学教务系统的教室占用，本地索引，一键查今天的空闲教室。">
+<meta name="theme-color" content="#f4f6f9">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("roomlens-theme");
+      var dark = saved ? saved === "dark"
+                       : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.content = dark ? "#0e1116" : "#f4f6f9";
+    } catch (e) {
+      document.documentElement.dataset.theme = "light";
+    }
+  })();
+</script>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./landing.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🔍</text></svg>">
+</head>
+<body class="landing">
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">RL</span>
+    <div>
+      <h1>RoomLens</h1>
+      <p>华东理工大学 · 教室信息镜</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <nav class="topnav">
+      <a href="#demo">在线试用</a>
+      <a href="#features">特性</a>
+      <a href="#install">部署</a>
+      <a href="https://github.com/45231hgjkl/roomlens" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+    <button class="icon theme-toggle" id="theme-toggle" title="切换深色 / 浅色" aria-label="切换主题">◐</button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-inner">
+      <p class="hero-eyebrow">ECUST · 教室占用 · 本地索引</p>
+      <h2>华理空教室，<span>一眼看到</span></h2>
+      <p class="hero-sub">
+        教务系统只给按教学楼查的课表大表，慢、要登录、不好筛。
+        RoomLens 把它抓下来存进本地 SQLite，之后按周次 + 星期 + 节次直接问：
+        <strong>现在哪间教室空着。</strong>
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#demo">在线试一下</a>
+        <a class="btn btn-ghost" href="https://github.com/45231hgjkl/roomlens" target="_blank" rel="noopener">
+          看源码
+        </a>
+      </div>
+      <ul class="hero-stats" id="hero-stats">
+        <li><b>—</b><span>教室</span></li>
+        <li><b>—</b><span>排课记录</span></li>
+        <li><b>3</b><span>校区</span></li>
+        <li><b>—</b><span>演示周次</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="demo-section" id="demo">
+    <div class="demo-head">
+      <h3>真数据，现在就能查</h3>
+      <p>
+        下面是 2026-2027 秋季学期第 13–15 周的真实排课切片
+        （<span id="demo-note">已移除教师与班级</span>），纯前端运行，没有后端。
+      </p>
+    </div>
+
+    <div class="controls">
+      <div class="row">
+        <label class="field">
+          <span>周次</span>
+          <select id="week"></select>
+        </label>
+        <label class="field">
+          <span>星期</span>
+          <select id="weekday"></select>
+        </label>
+        <label class="field">
+          <span>校区</span>
+          <select id="campus"></select>
+        </label>
+        <label class="field">
+          <span>教学楼</span>
+          <select id="building"></select>
+        </label>
+        <label class="field grow">
+          <span>教室关键字</span>
+          <input id="keyword" type="search" placeholder="如 A1 / 实验">
+        </label>
+      </div>
+      <div class="row periods">
+        <span class="row-label">节次</span>
+        <div class="chips" id="periods">
+          <button data-p="1">1</button><button data-p="2">2</button>
+          <button data-p="3">3</button><button data-p="4">4</button>
+          <span class="gap"></span>
+          <button data-p="5">5</button><button data-p="6">6</button>
+          <button data-p="7">7</button><button data-p="8">8</button>
+          <span class="gap"></span>
+          <button data-p="9">9</button><button data-p="10">10</button>
+          <button data-p="11">11</button><button data-p="12">12</button>
+        </div>
+        <div class="presets">
+          <button data-preset="1-4">上午</button>
+          <button data-preset="5-8">下午</button>
+          <button data-preset="9-12">晚上</button>
+          <button data-preset="1-12">全天</button>
+        </div>
+      </div>
+      <div class="row actions">
+        <div class="tabs">
+          <button class="tab active" data-view="free">空闲教室</button>
+          <button class="tab" data-view="grid">占用总览</button>
+        </div>
+        <div class="spacer"></div>
+        <span class="hint" id="hint"></span>
+        <button class="ghost" id="today-btn" title="跳到今天所在的周次和星期">
+          <span class="today-dot"></span>今天
+        </button>
+      </div>
+    </div>
+
+    <div id="summary" class="summary"></div>
+    <div id="result" class="result"></div>
+  </section>
+
+  <section class="features" id="features">
+    <h3>它做了什么</h3>
+    <div class="feature-grid">
+      <article class="feature">
+        <h4>协议真还原</h4>
+        <p>
+          登录不是 base64——是前端把明文逐字符插入服务端下发的噪声串。
+          验证码 62×22，放大二值化后交给 ddddocr，基本一次过。
+        </p>
+      </article>
+      <article class="feature">
+        <h4>按楼精确抓</h4>
+        <p>
+          查询页的教学楼下拉是异步填的。先打 <code>getJxlByAjax</code> 拿全楼栋，
+          再逐楼逐周拉，避开一次 900&nbsp;KB 的整校区大表。
+        </p>
+      </article>
+      <article class="feature">
+        <h4>表格啃得动</h4>
+        <p>
+          两行表头、colspan 跨时段、格子里还塞着「(1-8周)」。
+          按列占比认出表头，靠列位置定节次，最后把相邻节次拼成一段。
+        </p>
+      </article>
+      <article class="feature">
+        <h4>一键定位今天</h4>
+        <p>
+          按校历把日期换算成「第几周星期几」，点一下直接跳到今天的空教室。
+          开学前、超出数据范围都会明确提示。
+        </p>
+      </article>
+      <article class="feature">
+        <h4>本地优先</h4>
+        <p>
+          数据落在本地 SQLite，查询不过网。抓一次，一学期都能离线查，
+          断网也不影响。
+        </p>
+      </article>
+      <article class="feature">
+        <h4>深色 + 移动端</h4>
+        <p>
+          跟随系统偏好也能手动切；375px 下自动收成单列，抽屉铺满屏，
+          在食堂排队也能查。
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h3>跑起来</h3>
+    <p class="install-sub">需要 Python 3.11+，抓取要 64 位环境装 ddddocr。</p>
+
+    <pre class="code-block"><code><span class="c"># 装依赖</span>
+git clone https://github.com/45231hgjkl/roomlens
+cd roomlens
+pip install -e .
+
+<span class="c"># 先看效果（不用教务账号）</span>
+python -m roomlens seed
+python -m roomlens serve          <span class="c"># → http://127.0.0.1:8770</span>
+
+<span class="c"># 接真实数据</span>
+uv venv .venv311 --python 3.11
+uv pip install --python .venv311/Scripts/python.exe ddddocr httpx beautifulsoup4 lxml pillow
+.venv311/Scripts/python.exe -m roomlens login  -u 学号 --ocr
+.venv311/Scripts/python.exe -m roomlens crawl  --weeks 1-16</code></pre>
+
+    <div class="tech-tags">
+      <span>Python 3.11+</span><span>FastAPI</span><span>SQLite</span>
+      <span>httpx</span><span>ddddocr</span><span>零构建前端</span>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <p>
+    RoomLens · 抓的是自己账号本来就能看的页面，数据仅供个人选自习室用。
+  </p>
+  <p class="muted">
+    <a href="https://github.com/45231hgjkl/roomlens" target="_blank" rel="noopener">GitHub</a>
+    · MIT License
+  </p>
+</footer>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-panel">
+    <header>
+      <h2 id="drawer-title">教室详情</h2>
+      <button class="icon" id="drawer-close">✕</button>
+    </header>
+    <div id="drawer-body"></div>
+  </div>
+</div>
+
+<script src="./demo.js"></script>
+</body>
+</html>

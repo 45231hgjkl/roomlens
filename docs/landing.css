@@ -1,0 +1,233 @@
+/* GitHub Pages 展示页专属样式，依赖 style.css 的变量 */
+
+body.landing { background: var(--bg); }
+
+.topnav { display: flex; gap: 18px; font-size: 13px; }
+.topnav a {
+  color: var(--ink-2);
+  text-decoration: none;
+  transition: color .15s;
+}
+.topnav a:hover { color: var(--accent); }
+
+main { padding: 0; }
+
+/* ---------------- Hero ---------------- */
+
+.hero {
+  position: relative;
+  padding: 72px 24px 64px;
+  background:
+    radial-gradient(900px 380px at 12% -10%, var(--accent-soft), transparent 70%),
+    linear-gradient(180deg, var(--panel), var(--bg));
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.hero-inner { max-width: 880px; margin: 0 auto; }
+
+.hero-eyebrow {
+  margin: 0 0 14px;
+  font-size: 12px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.hero h2 {
+  margin: 0 0 18px;
+  font-size: clamp(30px, 5.2vw, 52px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.hero h2 span {
+  background: linear-gradient(120deg, var(--accent), #7ab2ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-sub {
+  margin: 0 0 28px;
+  max-width: 640px;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+.hero-sub strong { color: var(--ink); }
+
+.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 40px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 24px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all .16s;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(26, 108, 240, .28);
+}
+.btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.btn-ghost {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+.hero-stats {
+  display: flex;
+  gap: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex-wrap: wrap;
+}
+.hero-stats li { display: flex; flex-direction: column; gap: 2px; }
+.hero-stats b {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.hero-stats span { font-size: 12px; color: var(--ink-3); }
+
+/* ---------------- Demo ---------------- */
+
+.demo-section {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 56px 24px 24px;
+}
+
+.demo-head { margin-bottom: 22px; }
+.demo-head h3 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.01em; }
+.demo-head p { margin: 0; font-size: 13px; color: var(--ink-3); max-width: 660px; line-height: 1.7; }
+
+.demo-section .controls { padding: 0 0 10px; }
+.demo-section .row.actions { padding-top: 4px; }
+
+/* ---------------- 特性 ---------------- */
+
+.features {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 64px 24px 24px;
+}
+.features h3 {
+  margin: 0 0 24px;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.feature-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.feature {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px 20px 18px;
+  transition: border-color .15s, transform .15s;
+}
+.feature:hover { border-color: var(--accent-border); transform: translateY(-1px); }
+.feature h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.feature p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.feature code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  background: var(--line-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* ---------------- 部署 ---------------- */
+
+.install {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 64px 24px 48px;
+}
+.install h3 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.01em; }
+.install-sub { margin: 0 0 20px; font-size: 13px; color: var(--ink-3); }
+
+.code-block {
+  margin: 0 0 20px;
+  padding: 20px 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font: 12.5px/1.85 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--ink-2);
+  tab-size: 2;
+}
+.code-block .c { color: var(--ink-3); }
+
+.tech-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.tech-tags span {
+  font-size: 11.5px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--line-2);
+  color: var(--ink-2);
+}
+
+/* ---------------- Footer ---------------- */
+
+.site-footer {
+  border-top: 1px solid var(--line);
+  padding: 28px 24px 40px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.site-footer p { margin: 4px 0; }
+.site-footer .muted a { color: var(--ink-3); text-decoration: none; }
+.site-footer .muted a:hover { color: var(--accent); }
+
+/* ---------------- 移动端 ---------------- */
+
+@media (max-width: 720px) {
+  .topnav { display: none; }
+  .hero { padding: 44px 16px 40px; }
+  .hero-sub { font-size: 14px; }
+  .hero-actions { margin-bottom: 30px; }
+  .hero-actions .btn { flex: 1; }
+  .hero-stats { gap: 26px; }
+  .hero-stats b { font-size: 21px; }
+
+  .demo-section, .features, .install { padding-left: 16px; padding-right: 16px; }
+  .demo-section { padding-top: 36px; }
+  .features, .install { padding-top: 44px; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .code-block { font-size: 11.5px; padding: 16px; }
+
+  .site-footer { padding-bottom: 32px; }
+}
+
+@media (hover: none) {
+  .feature:hover, .btn-primary:hover { transform: none; }
+}
